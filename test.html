@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Asteria International Card - 3DS Test</title>
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 700px;
+        margin: 40px auto;
+        padding: 20px;
+        color: #222;
+      }
+
+      input,
+      button {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 12px;
+        margin: 7px 0;
+      }
+
+      button {
+        cursor: pointer;
+        background: #111;
+        color: white;
+        border: none;
+        border-radius: 5px;
+      }
+
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .section {
+        border: 1px solid #ddd;
+        padding: 18px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+      }
+
+      #status {
+        padding: 15px;
+        background: #f1f1f1;
+        margin: 15px 0;
+        border-radius: 5px;
+      }
+
+      pre {
+        background: #171717;
+        color: #8ef59b;
+        padding: 15px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      iframe {
+        display: none;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h2>Asteria International Card Test</h2>
+
+    <div id="status">Ready to begin.</div>
+
+    <div class="section">
+      <h3>API Credentials</h3>
+
+      <input
+        type="password"
+        id="token"
+        placeholder="Enter staging Bearer token"
+      />
+    </div>
+
+    <div class="section">
+      <h3>Transaction Reference</h3>
+
+      <input
+        id="txnRef"
+        placeholder="Transaction Reference"
+        value="774efb9b-126f-4932-bc58-1af583edb3a7"
+      />
+    </div>
+
+    <div class="section">
+      <h3>Card Details</h3>
+
+      <input
+        id="cardNumber"
+        value="2223000000000007"
+        placeholder="Card Number"
+      />
+
+      <input id="expiredMonth" value="01" placeholder="Expiry Month" />
+
+      <input id="expiredYear" value="2039" placeholder="Expiry Year" />
+
+      <input id="cvv" value="111" placeholder="CVV" />
+
+      <input
+        id="cardHolderName"
+        value="QA Test"
+        placeholder="Cardholder Name"
+      />
+
+      <input id="billingEmail" value="qa@example.com" placeholder="Email" />
+
+      <input id="billingPhone" value="08012345678" placeholder="Phone" />
+
+      <input
+        id="billingAddress"
+        value="8 Admiralty Road"
+        placeholder="Address"
+      />
+
+      <input id="billingCity" value="Lagos" placeholder="City" />
+
+      <input id="billingState" value="BIR" placeholder="State" />
+
+      <input id="billingCountry" value="GB" placeholder="Country Code" />
+
+      <input id="billingPostalCode" value="100010" placeholder="Postal Code" />
+    </div>
+
+    <div class="section">
+      <h3>DDC</h3>
+
+      <button id="ddcBtn" onclick="startDDC()">
+        Start Device Data Collection
+      </button>
+
+      <iframe id="ddcFrame" name="ddcFrame"></iframe>
+    </div>
+
+    <div class="section">
+      <h3>Check Enrollment</h3>
+
+      <button id="enrollBtn" onclick="checkEnrollment()" disabled>
+        Check Card Enrollment
+      </button>
+    </div>
+
+    <div class="section">
+      <h3>API Response</h3>
+      <pre id="output">No response yet.</pre>
+    </div>
+
+    <script>
+      const API_BASE = 'https://api.asteriatechnology.io';
+
+      const DDC_URL =
+        'https://centinelapi.cardinalcommerce.com/V1/Cruise/Collect';
+
+      let ddcFinished = false;
+      let ddcTimeout = null;
+      let currentDdcJwt = null;
+
+      const statusBox = document.getElementById('status');
+      const output = document.getElementById('output');
+
+      function status(message) {
+        statusBox.textContent = message;
+      }
+
+      function showResponse(data) {
+        output.textContent = JSON.stringify(data, null, 2);
+      }
+
+      function getToken() {
+        return document.getElementById('token').value.trim();
+      }
+
+      function getTxnRef() {
+        return document.getElementById('txnRef').value.trim();
+      }
+
+      // CARDINAL DDC MESSAGE LISTENER
+
+      window.addEventListener('message', function (event) {
+        if (event.origin !== 'https://centinelapi.cardinalcommerce.com') {
+          return;
+        }
+
+        let message = event.data;
+
+        if (typeof message === 'string') {
+          try {
+            message = JSON.parse(message);
+          } catch (e) {}
+        }
+
+        const completed =
+          message === 'profile.completed' ||
+          message?.MessageType === 'profile.completed';
+
+        const failed =
+          message === 'profile.failed' ||
+          message?.MessageType === 'profile.failed';
+
+        if (completed && !ddcFinished) {
+          ddcFinished = true;
+          clearTimeout(ddcTimeout);
+
+          status('DDC completed. You can now check enrollment.');
+
+          document.getElementById('enrollBtn').disabled = false;
+        }
+
+        if (failed) {
+          clearTimeout(ddcTimeout);
+          status('DDC failed. Check Cardinal integration.');
+        }
+
+        console.log('Cardinal message:', message);
+      });
+
+      // START DDC
+
+      function startDDC() {
+        const jwt = currentDdcJwt;
+
+        if (!jwt) {
+          status('No DDC JWT available. Enter one or obtain it from setup.');
+          return;
+        }
+
+        ddcFinished = false;
+
+        status('Submitting DDC request to Cardinal...');
+
+        const frame = document.getElementById('ddcFrame');
+
+        const form = document.createElement('form');
+
+        form.method = 'POST';
+        form.action = DDC_URL;
+        form.target = 'ddcFrame';
+
+        const input = document.createElement('input');
+
+        input.type = 'hidden';
+        input.name = 'JWT';
+        input.value = jwt;
+
+        form.appendChild(input);
+        document.body.appendChild(form);
+
+        form.submit();
+        form.remove();
+
+        document.getElementById('ddcBtn').disabled = true;
+
+        status('DDC submitted. Waiting for Cardinal response...');
+
+        ddcTimeout = setTimeout(() => {
+          if (!ddcFinished) {
+            status(
+              'DDC timed out. No completion message received. ' +
+                'Check the Cardinal integration and browser console.',
+            );
+            document.getElementById('ddcBtn').disabled = false;
+          }
+        }, 120000);
+      }
+
+      // CHECK ENROLLMENT
+
+      async function checkEnrollment() {
+        if (!ddcFinished) {
+          status('Please complete DDC first.');
+          return;
+        }
+
+        const payload = {
+          txnRef: getTxnRef(),
+          cardNumber: document.getElementById('cardNumber').value,
+          expiredMonth: document.getElementById('expiredMonth').value,
+          expiredYear: document.getElementById('expiredYear').value,
+          cvv: document.getElementById('cvv').value,
+          cardHolderName: document.getElementById('cardHolderName').value,
+          billingEmail: document.getElementById('billingEmail').value,
+          billingPhone: document.getElementById('billingPhone').value,
+          billingAddress: document.getElementById('billingAddress').value,
+          billingCity: document.getElementById('billingCity').value,
+          billingState: document.getElementById('billingState').value,
+          billingCountry: document.getElementById('billingCountry').value,
+          billingPostalCode: document.getElementById('billingPostalCode').value,
+        };
+
+        try {
+          status('Checking card enrollment...');
+
+          const response = await fetch(
+            API_BASE + '/collections/intl-card/check-enrollment',
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: 'Bearer ' + getToken(),
+              },
+              body: JSON.stringify(payload),
+            },
+          );
+
+          const result = await response.json();
+
+          showResponse(result);
+
+          if (!response.ok) {
+            throw new Error(result.message || 'Enrollment request failed');
+          }
+
+          status(
+            'Enrollment response received. Next action: ' +
+              (result.data?.nextAction || 'Check response'),
+          );
+        } catch (error) {
+          status('Error: ' + error.message);
+          console.error(error);
+        }
+      }
+
+      // DDC JWT INPUT
+      // Paste the JWT returned by the setup endpoint.
+
+      const jwtInput = document.createElement('input');
+
+      jwtInput.placeholder = 'Paste DDC JWT here';
+      jwtInput.id = 'ddcJwt';
+      jwtInput.style.width = '100%';
+
+      document.querySelector('.section:nth-of-type(5)')?.prepend(jwtInput);
+
+      jwtInput.addEventListener('change', function () {
+        currentDdcJwt = this.value.trim();
+      });
+    </script>
+  </body>
+</html>
